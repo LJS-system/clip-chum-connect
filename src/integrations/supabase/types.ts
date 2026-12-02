@@ -25,6 +25,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -68,6 +69,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           cohort?: string | null
           color?: string | null
@@ -103,6 +105,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -143,6 +146,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           class_id: string
           created_at?: string
@@ -195,6 +199,7 @@ export type Database = {
           id: string
           instructor_user_id: string
         }
+        ComputedFields: never
         Insert: {
           class_id: string
           created_at?: string
@@ -232,6 +237,7 @@ export type Database = {
           progress_start_week: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           class_id: string
           created_at?: string
@@ -279,6 +285,7 @@ export type Database = {
           thumbnail_url: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active_from?: string | null
           active_to?: string | null
@@ -332,6 +339,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -376,6 +384,7 @@ export type Database = {
           user_id: string
           video_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
@@ -444,6 +453,7 @@ export type Database = {
           video_id: string | null
           week_label: string | null
         }
+        ComputedFields: never
         Insert: {
           assignment_type: string
           class_id?: string | null
@@ -531,6 +541,7 @@ export type Database = {
           temp_password: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           auth_user_id?: string | null
           branch?: string | null
@@ -596,6 +607,7 @@ export type Database = {
           team_id: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           all_branches?: boolean
           auth_user_id?: string | null
@@ -643,7 +655,7 @@ export type Database = {
           body: string
           branch: string | null
           card_body: string | null
-          cards: Json
+          cards: NonNullable<Json>
           created_at: string
           created_by: string
           deleted_at: string | null
@@ -655,11 +667,12 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           body?: string
           branch?: string | null
           card_body?: string | null
-          cards?: Json
+          cards?: NonNullable<Json>
           created_at?: string
           created_by: string
           deleted_at?: string | null
@@ -675,7 +688,7 @@ export type Database = {
           body?: string
           branch?: string | null
           card_body?: string | null
-          cards?: Json
+          cards?: NonNullable<Json>
           created_at?: string
           created_by?: string
           deleted_at?: string | null
@@ -706,6 +719,7 @@ export type Database = {
           success: boolean
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           batch_id: string
           branch?: string | null
@@ -757,6 +771,7 @@ export type Database = {
           issued_by: string | null
           temp_password: string
         }
+        ComputedFields: never
         Insert: {
           auth_user_id: string
           created_at?: string
@@ -783,6 +798,7 @@ export type Database = {
           team_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -818,6 +834,7 @@ export type Database = {
           subject: string
           team_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -859,6 +876,7 @@ export type Database = {
           name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
@@ -890,6 +908,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -922,6 +941,7 @@ export type Database = {
           watched_ratio: number
           watched_seconds: number
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           current_seconds?: number
@@ -968,6 +988,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           blocked?: boolean
           created_at?: string
@@ -1005,6 +1026,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1040,6 +1062,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1101,6 +1124,7 @@ export type Database = {
           vimeo_video_id: string | null
           week_label: string | null
         }
+        ComputedFields: never
         Insert: {
           allow_seek?: boolean
           class_id?: string | null
