@@ -120,8 +120,10 @@ export const upsertMyProgress = createServerFn({ method: "POST" })
     const nextMax = Math.max(prevMax, Math.min(claimed, prevMax + allowedGrowth));
     const measuredRatio = duration && duration > 0 ? Math.min(1, nextMax / duration) : 0;
     const alreadyCompleted = prev?.is_completed ?? false;
-    // 완료 기준 판정 시 0.5%p 허용 오차 (예: 기준 100% → 99.5% 이상이면 완료 처리)
-    const effectiveRatio = Math.max(0, completionRatio - 0.005);
+    // 완료 기준 판정 시 2%p 허용 오차 (예: 기준 100% → 98% 이상이면 완료 처리).
+    // 플레이어가 끝 지점을 1~2초 짧게 알려 주거나 종료 신호가 빠지면 짧은 영상은 99%대에서 멈춘다.
+    // 0.5%p일 때 99.0~99.5%에서 멈춘 기록이 화면엔 100%로 보이지만 과제 점검에 전송되지 않았다.
+    const effectiveRatio = Math.max(0, completionRatio - 0.02);
     const nowCompleted = alreadyCompleted || !!data.endedEvent || measuredRatio >= effectiveRatio;
     // 플레이어의 종료 시점은 실제 길이보다 1~2초 작게 보고되는 경우가 있다.
     // 완료 판정된 기록은 표시와 집계에서도 항상 100%로 통일한다.

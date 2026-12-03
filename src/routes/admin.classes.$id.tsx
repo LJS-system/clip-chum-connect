@@ -209,7 +209,7 @@ function VideoStudentStatsDialog({
                               <div className="hidden h-2 w-28 overflow-hidden rounded-full bg-muted sm:block">
                                 <div
                                   className={`h-full ${s.is_completed ? "bg-green-500" : "bg-primary"}`}
-                                  style={{ width: `${Math.min(100, Math.ceil(s.watched_ratio * 100))}%` }}
+                                  style={{ width: `${s.is_completed ? 100 : Math.min(99, Math.ceil(s.watched_ratio * 100))}%` }}
                                 />
                               </div>
                               <span className="w-12 shrink-0 text-right text-sm tabular-nums">
@@ -325,7 +325,7 @@ function StudentVideoDetail({
             <div className="hidden h-2 w-28 overflow-hidden rounded-full bg-muted sm:block">
               <div
                 className={`h-full ${v.is_completed ? "bg-green-500" : "bg-primary"}`}
-                style={{ width: `${Math.min(100, Math.ceil(v.watched_ratio * 100))}%` }}
+                style={{ width: `${v.is_completed ? 100 : Math.min(99, Math.ceil(v.watched_ratio * 100))}%` }}
               />
             </div>
             {canEdit && editId === v.video_id ? (
