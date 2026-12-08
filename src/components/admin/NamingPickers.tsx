@@ -198,7 +198,7 @@ export function RegularVideoTitlePicker({
   subjectHint,
 }: {
   initialTitle?: string | null;
-  /** 외부 주차 값(controlled). null이면 주차 미지정 → 일반 제목은 미완성 */
+  /** 외부 주차 값(controlled). null이면 과제 점검 연결 안 함 → 제목 월/주차는 따로 고른다 */
   weekLabel?: string | null;
   onChange: (title: string | null, weekLabel: string | undefined) => void;
   /** 외부(폴더 선택 등)에서 자동으로 지정한 과목 */
@@ -211,8 +211,9 @@ export function RegularVideoTitlePicker({
   const init = useMemo(() => parseRegularVideoTitle(initialTitle), [initialTitle]);
   const wk = extWeekLabel ? parseWeekLabel(extWeekLabel) : null;
   const [subject, setSubject] = useState(init ? (init.kind === "vocab" ? VOCAB_SUBJECT : init.subject) : "");
-  const [month, setMonth] = useState<number | null>(wk?.month ?? (extWeekLabel === undefined && init?.kind === "general" ? init.month : null));
-  const [week, setWeek] = useState<number | null>(wk?.week ?? (extWeekLabel === undefined && init?.kind === "general" ? init.week : null));
+  // 과제 점검 연결(주차)을 해제해도 제목의 월/주차는 그대로 둔다 → 제목은 제목대로 고를 수 있다
+  const [month, setMonth] = useState<number | null>(wk?.month ?? (init?.kind === "general" ? init.month : null));
+  const [week, setWeek] = useState<number | null>(wk?.week ?? (init?.kind === "general" ? init.week : null));
   const [content, setContent] = useState(init?.kind === "general" ? init.content : "");
   const [vocabMode, setVocabMode] = useState<"lecture" | "custom">(init?.kind === "vocab" ? init.mode : "lecture");
   const [vocabContent, setVocabContent] = useState(init?.kind === "vocab" && init.mode === "custom" ? init.content : "");
@@ -224,12 +225,13 @@ export function RegularVideoTitlePicker({
 
   const isVocab = subject === VOCAB_SUBJECT;
 
-  // 외부 주차(WeekPicker) 변경 → 월/주차 반영 (어휘는 연동 안 함)
+  // 외부 주차(WeekPicker) 변경 → 월/주차 반영 (어휘는 연동 안 함). 주차 해제(null)는 제목을 건드리지 않는다.
   useEffect(() => {
-    if (isVocab || extWeekLabel === undefined) return;
-    const p = extWeekLabel ? parseWeekLabel(extWeekLabel) : null;
-    setMonth(p?.month ?? null);
-    setWeek(p?.week ?? null);
+    if (isVocab || !extWeekLabel) return;
+    const p = parseWeekLabel(extWeekLabel);
+    if (!p) return;
+    setMonth(p.month);
+    setWeek(p.week);
   }, [extWeekLabel, isVocab]);
 
   const parts: RegularTitleParts | null = !subject
