@@ -452,7 +452,6 @@ export type Database = {
           updated_at: string
           video_id: string | null
           week_label: string | null
-          is_preview: boolean
         }
         ComputedFields: never
         Insert: {
@@ -478,7 +477,6 @@ export type Database = {
           updated_at?: string
           video_id?: string | null
           week_label?: string | null
-          is_preview?: boolean
         }
         Update: {
           assignment_type?: string
@@ -503,7 +501,6 @@ export type Database = {
           updated_at?: string
           video_id?: string | null
           week_label?: string | null
-          is_preview?: boolean
         }
         Relationships: [
           {
@@ -1126,7 +1123,6 @@ export type Database = {
           vimeo_uri: string | null
           vimeo_video_id: string | null
           week_label: string | null
-          is_preview: boolean
         }
         ComputedFields: never
         Insert: {
@@ -1162,7 +1158,6 @@ export type Database = {
           vimeo_uri?: string | null
           vimeo_video_id?: string | null
           week_label?: string | null
-          is_preview?: boolean
         }
         Update: {
           allow_seek?: boolean
@@ -1197,7 +1192,6 @@ export type Database = {
           vimeo_uri?: string | null
           vimeo_video_id?: string | null
           week_label?: string | null
-          is_preview?: boolean
         }
         Relationships: [
           {
