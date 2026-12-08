@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { Info, Send, RefreshCw } from "lucide-react";
 import { formatWeekLabel, weekRange, weekRangeForExternal } from "@/lib/week";
+import { parseWeekBucketKey, weekBucketLabel } from "@/lib/week-bucket";
 import {
   getExternalAssignmentStatus,
   listClassStudentBranches,
@@ -37,6 +38,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+
+// selected 에는 주차 묶음 키("2026-12-1" / "2026-12-1:preview")가 들어간다
+const bucketDisplay = (key: string) => {
+  const b = parseWeekBucketKey(key);
+  return weekBucketLabel(b.weekLabel, b.preview);
+};
 
 const STATUS_LABEL: Record<string, string> = {
   initial: "미완료",
@@ -139,10 +146,14 @@ export function ExternalAssignmentPanel({
     setPushUsers((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
 
 
-  const assignmentName = (label: string) =>
-    `${titlePrefix.trim() || className}${branch !== "__all__" ? `(${branch})` : ""} ${formatWeekLabel(label)} 영상 과제`;
+  const assignmentName = (key: string) => {
+    const b = parseWeekBucketKey(key);
+    return `${titlePrefix.trim() || className}${branch !== "__all__" ? `(${branch})` : ""} ${formatWeekLabel(b.weekLabel)} ${
+      b.preview ? "예습 영상 과제" : "영상 과제"
+    }`;
+  };
 
-  const selectedWeekDisplay = selected.length === 1 ? formatWeekLabel(selected[0]) : null;
+  const selectedWeekDisplay = selected.length === 1 ? bucketDisplay(selected[0]) : null;
 
   const onResync = async () => {
     const weekLabel = selected[0];
@@ -188,7 +199,7 @@ export function ExternalAssignmentPanel({
           classId,
           ...(branch !== "__all__" ? { branch } : {}),
           weeks: weeksToPush.map((label) => {
-            const range = weekRangeForExternal(label);
+            const range = weekRangeForExternal(parseWeekBucketKey(label).weekLabel);
             return {
               weekLabel: label,
               assignmentType: assignmentName(label),
@@ -341,7 +352,7 @@ export function ExternalAssignmentPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setSelected(labeledWeeks.map((w) => w.week_label as string))}
+                  onClick={() => setSelected(labeledWeeks.map((w) => w.key as string))}
                   disabled={labeledWeeks.length === 0}
                 >
                   전체 선택
@@ -366,8 +377,8 @@ export function ExternalAssignmentPanel({
             ) : (
               <ul className="max-h-72 space-y-1 overflow-y-auto rounded-md border p-2">
                 {labeledWeeks.map((w) => {
-                  const label = w.week_label as string;
-                  const range = weekRange(label);
+                  const label = w.key as string;
+                  const range = weekRange(w.week_label as string);
                   return (
                     <li key={label}>
                       <label className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/60">
@@ -378,7 +389,7 @@ export function ExternalAssignmentPanel({
                         />
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium">{formatWeekLabel(label)}</span>
+                            <span className="font-medium">{bucketDisplay(label)}</span>
                             <Badge variant="outline">영상 {w.videos.length}개</Badge>
                             {w.link ? <Badge variant="secondary">내보냄</Badge> : null}
                             <span className="text-xs text-muted-foreground">
@@ -404,7 +415,7 @@ export function ExternalAssignmentPanel({
 
           <p className="text-xs text-muted-foreground">
             주차별로 외부 과제 1건이 생성되며, 학생이 그 주차의 모든 영상 시청을 완료한 시점에 해당 과제가 자동으로
-            완료 처리됩니다.
+            완료 처리됩니다. 예습 영상은 같은 주차라도 &quot;예습 영상 과제&quot;로 따로 만들어집니다.
           </p>
         </CardContent>
       </Card>
@@ -479,7 +490,10 @@ export function ExternalAssignmentPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{l.assignment_type}</span>
                     {l.week_label ? (
-                      <Badge variant="outline">주차: {formatWeekLabel(l.week_label)}</Badge>
+                      <Badge variant="outline">
+                        주차: {formatWeekLabel(l.week_label)}
+                        {l.is_preview ? " 예습" : ""}
+                      </Badge>
                     ) : l.video_title ? (
                       <Badge variant="outline">영상: {l.video_title}</Badge>
                     ) : (
@@ -550,7 +564,7 @@ export function ExternalAssignmentPanel({
           <DialogHeader>
             <DialogTitle>완료 재통보 대상 선택</DialogTitle>
             <DialogDescription>
-              {selected[0] ? `${formatWeekLabel(selected[0])} ` : ""}영상을 모두 완료한 학생 중 재통보할 대상을
+              {selected[0] ? `${bucketDisplay(selected[0])} ` : ""}영상을 모두 완료한 학생 중 재통보할 대상을
               선택해 주세요.
             </DialogDescription>
           </DialogHeader>

@@ -10,8 +10,10 @@
  * 완료 재통보는 여기서 하지 않는다. 생성/갱신에 성공(또는 응답 지연)하면 needs_resync=true 로 남기고,
  * "연동 점검" 기능이 그 표시를 보고 처리한다.
  * 학생 구성·과제명·기간이 지난 전송과 같으면(students_hash) 외부 호출을 건너뛴다.
+ * preview=true 면 같은 주차의 예습 영상만 묶은 과제("… 예습 영상 과제")를 따로 다룬다.
  */
-import { formatWeekLabel, isWeekLabel, weekRangeForExternal } from "./week";
+import { isWeekLabel, weekRangeForExternal } from "./week";
+import { weekAssignmentName, weekExternalBase } from "./week-bucket";
 import { EXTERNAL_SOURCE, isTimeoutError, pushAssignmentSync } from "./external-assignment.server";
 import { fetchAll, fetchAllIn } from "./fetch-all";
 
@@ -49,8 +51,11 @@ export async function autoPushWeekAssignment(params: {
   userId: string;
   /** true 면 지난 전송과 같아도 다시 보낸다 (응답 지연 재확인용) */
   force?: boolean;
+  /** true 면 예습 영상 과제 */
+  preview?: boolean;
 }): Promise<{ outcome: PushOutcome; error?: string }> {
   const { classId, weekLabel, userId, force } = params;
+  const preview = !!params.preview;
   if (!classId || !isWeekLabel(weekLabel)) return { outcome: "invalid" };
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -63,14 +68,15 @@ export async function autoPushWeekAssignment(params: {
     .maybeSingle();
   if (!klass) return { outcome: "class_deleted" };
 
-  const baseExternalId = `class-${classId}-week-${weekLabel}`;
+  const baseExternalId = weekExternalBase(classId, weekLabel, preview);
 
   const { data: allLinks } = await supabaseAdmin
     .from("external_assignment_links")
     .select("external_id, assignment_type, period_start, period_end, deleted_at, last_error, sync_status, students_hash")
     .eq("source", EXTERNAL_SOURCE)
     .eq("class_id", classId)
-    .eq("week_label", weekLabel);
+    .eq("week_label", weekLabel)
+    .eq("is_preview", preview);
 
   const links = (allLinks ?? []) as NonNullable<ExistingLink>[];
   const baseLink = links.find((l) => l.external_id === baseExternalId) ?? null;
@@ -140,7 +146,7 @@ export async function autoPushWeekAssignment(params: {
     }
 
     const assignmentType = (
-      existing?.assignment_type ?? `${className} ${formatWeekLabel(weekLabel)} 영상 과제`
+      existing?.assignment_type ?? weekAssignmentName(className, weekLabel!, preview)
     ).slice(0, 200);
     const periodStart = existing?.period_start ?? range.start;
     const periodEnd = existing?.period_end ?? range.end;
@@ -210,6 +216,7 @@ export async function autoPushWeekAssignment(params: {
         class_id: classId,
         video_id: null,
         week_label: weekLabel,
+        is_preview: preview,
         assignment_type: assignmentType,
         scope: "individual",
         period_start: periodStart,
@@ -250,6 +257,48 @@ export async function autoPushWeekAssignment(params: {
 
   if (baseLink?.deleted_at) return { outcome: "link_deleted" };
   return upsertOne(baseExternalId, null, baseLink);
+}
+
+/**
+ * 영상 저장 뒤: 이 영상이 속한 묶음(주차·예습 여부)의 과제를 만들고,
+ * 영상이 다른 묶음에서 옮겨 왔다면 예전 묶음 과제도 needs_resync 로 표시한다
+ * (영상이 빠지면 남은 영상만 다 본 학생이 새로 완료가 되기 때문).
+ */
+export async function autoPushAfterVideoSave(params: {
+  classId: string | null | undefined;
+  weekLabel: string | null | undefined;
+  preview: boolean;
+  userId: string;
+  previous?: { classId: string | null; weekLabel: string | null; preview: boolean } | null;
+}): Promise<void> {
+  const { previous } = params;
+  if (
+    previous?.classId &&
+    isWeekLabel(previous.weekLabel) &&
+    (previous.classId !== params.classId ||
+      previous.weekLabel !== params.weekLabel ||
+      previous.preview !== params.preview)
+  ) {
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await supabaseAdmin
+        .from("external_assignment_links")
+        .update({ needs_resync: true })
+        .eq("source", EXTERNAL_SOURCE)
+        .eq("class_id", previous.classId)
+        .eq("week_label", previous.weekLabel!)
+        .eq("is_preview", previous.preview)
+        .is("deleted_at", null);
+    } catch (e) {
+      console.error("[external-assignment] mark previous bucket error", e);
+    }
+  }
+  await autoPushWeekAssignmentBounded({
+    classId: params.classId,
+    weekLabel: params.weekLabel,
+    userId: params.userId,
+    preview: params.preview,
+  });
 }
 
 /** 저장 응답용: 과제 생성/갱신까지만 하고 재통보는 하지 않는다. 오류는 저장을 막지 않는다. */

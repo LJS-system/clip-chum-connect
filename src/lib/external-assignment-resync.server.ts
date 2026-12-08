@@ -6,7 +6,8 @@
  * - occurred_at 보정, 교육원별 링크 선택 규칙은 notifyVideoCompletion 과 동일.
  */
 import { pushAssignmentComplete } from "./external-assignment.server";
-import { formatWeekLabel, weekRangeForExternal } from "./week";
+import { weekRangeForExternal } from "./week";
+import { weekBucketLabel, weekExternalBase } from "./week-bucket";
 import { fetchAll, fetchAllIn } from "./fetch-all";
 
 export type ResyncSummary = {
@@ -31,10 +32,13 @@ type Link = { id: string; external_id: string; assignment_type: string };
 export async function resyncWeekBatch(params: {
   classId: string;
   weekLabel: string;
+  /** true 면 예습 영상 묶음 */
+  preview?: boolean;
   userIds?: string[];
   batchSize?: number;
 }): Promise<ResyncSummary> {
   const { classId, weekLabel, userIds } = params;
+  const preview = !!params.preview;
   const batchSize = params.batchSize ?? 50;
   const summary: ResyncSummary = { sent: 0, alreadySent: 0, notComplete: 0, failed: 0, total: 0, remaining: 0 };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -44,6 +48,7 @@ export async function resyncWeekBatch(params: {
     .select("id")
     .eq("class_id", classId)
     .eq("week_label", weekLabel)
+    .eq("is_preview", preview)
     .eq("is_published", true)
     .is("deleted_at", null);
   if (vidErr) throw new Error(vidErr.message);
@@ -54,6 +59,7 @@ export async function resyncWeekBatch(params: {
     .select("id, external_id, assignment_type")
     .eq("class_id", classId)
     .eq("week_label", weekLabel)
+    .eq("is_preview", preview)
     .is("deleted_at", null)
     .order("created_at", { ascending: false });
   if (linkErr) throw new Error(linkErr.message);
@@ -126,7 +132,7 @@ export async function resyncWeekBatch(params: {
     }
   }
 
-  const base = `class-${classId}-week-${weekLabel}`;
+  const base = weekExternalBase(classId, weekLabel, preview);
   const generalLink = links.find((l) => l.external_id === base);
   const pickLink = (branch: string | null): Link | null => {
     const b = branch ? links.find((l) => l.external_id === `${base}-${branch}`) : undefined;
@@ -150,7 +156,7 @@ export async function resyncWeekBatch(params: {
   const { start, end } = weekRangeForExternal(weekLabel);
   const s = new Date(`${start}T00:00:00+09:00`).getTime();
   const e = new Date(`${end}T23:59:59+09:00`).getTime();
-  const memo = `이러닝: ${formatWeekLabel(weekLabel)} 영상 ${videoIds.length}개 시청 완료`;
+  const memo = `이러닝: ${weekBucketLabel(weekLabel, preview)} 영상 ${videoIds.length}개 시청 완료`;
 
   type Job = { userId: string; link: Link; studentId: string; branch: string | null; occurredAt: string; videoId: string; existingId: string | null };
   const jobs: Job[] = [];
@@ -225,6 +231,7 @@ export async function resyncWeekBatch(params: {
 export async function resyncWeekCompletions(params: {
   classId: string;
   weekLabel: string;
+  preview?: boolean;
   userIds?: string[];
 }): Promise<ResyncSummary> {
   const total: ResyncSummary = { sent: 0, alreadySent: 0, notComplete: 0, failed: 0, total: 0, remaining: 0 };
@@ -241,17 +248,18 @@ export async function resyncWeekCompletions(params: {
     if (!r.remaining || r.sent === 0) break;
   }
   if (!params.userIds && total.remaining === 0 && total.failed === 0) {
-    await markResyncDone(params.classId, params.weekLabel);
+    await markResyncDone(params.classId, params.weekLabel, !!params.preview);
   }
   return total;
 }
 
-export async function markResyncDone(classId: string, weekLabel: string) {
+export async function markResyncDone(classId: string, weekLabel: string, preview = false) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   await supabaseAdmin
     .from("external_assignment_links")
     .update({ needs_resync: false })
     .eq("class_id", classId)
     .eq("week_label", weekLabel)
+    .eq("is_preview", preview)
     .is("deleted_at", null);
 }

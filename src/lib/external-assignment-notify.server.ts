@@ -10,23 +10,26 @@
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { isExternalAssignmentConfigured, pushAssignmentComplete } from "./external-assignment.server";
-import { formatWeekLabel, weekRangeForExternal } from "./week";
+import { weekRangeForExternal } from "./week";
+import { weekBucketLabel, weekExternalBase } from "./week-bucket";
 
 const COMPLETED_STATUS = "review_completed";
 
 type LinkRow = { id: string; external_id: string; assignment_type: string };
 
-/** 주차 과제 완료 조건: 해당 주차의 활성 영상을 모두 완료했는지 */
+/** 주차 과제 완료 조건: 해당 주차·같은 묶음(예습/복습)의 활성 영상을 모두 완료했는지 */
 async function weekFullyCompleted(
   userId: string,
   classId: string,
   weekLabel: string,
+  preview: boolean,
 ): Promise<{ ok: boolean; total: number; done: number }> {
   const { data: weekVideos } = await supabaseAdmin
     .from("videos")
     .select("id")
     .eq("class_id", classId)
     .eq("week_label", weekLabel)
+    .eq("is_preview", preview)
     .eq("is_published", true)
     .is("deleted_at", null);
 
@@ -59,7 +62,7 @@ export async function notifyVideoCompletion(
 
   const { data: video } = await supabaseAdmin
     .from("videos")
-    .select("id, class_id, title, week_label")
+    .select("id, class_id, title, week_label, is_preview")
     .eq("id", videoId)
     .maybeSingle();
   if (!video?.class_id) return "no_link";
@@ -79,12 +82,14 @@ export async function notifyVideoCompletion(
 
   // 1순위: 주차 과제
   const weekLabel = (video as any).week_label as string | null;
+  const preview = !!(video as any).is_preview;
   if (weekLabel) {
     const { data: weekLinks } = await supabaseAdmin
       .from("external_assignment_links")
       .select("id, external_id, assignment_type")
       .eq("class_id", video.class_id)
       .eq("week_label", weekLabel)
+      .eq("is_preview", preview)
       .is("deleted_at", null)
       .order("created_at", { ascending: false });
 
@@ -92,7 +97,7 @@ export async function notifyVideoCompletion(
     if (all.length > 0) {
       // 교육원별로 분리 내보낸 과제가 있으면 학생 교육원에 맞는 링크를 선택
       const studentBranch = ((student as any).branch ?? null) as string | null;
-      const base = `class-${video.class_id}-week-${weekLabel}`;
+      const base = weekExternalBase(video.class_id, weekLabel, preview);
       const branchLink = studentBranch
         ? all.find((l) => l.external_id === `${base}-${studentBranch}`)
         : undefined;
@@ -100,11 +105,11 @@ export async function notifyVideoCompletion(
       const picked = branchLink ?? generalLink ?? null;
 
       if (picked) {
-        const status = await weekFullyCompleted(userId, video.class_id, weekLabel);
+        const status = await weekFullyCompleted(userId, video.class_id, weekLabel, preview);
         if (!status.ok) return "not_complete"; // 주차 영상 일부만 완료 → 통보 보류
         links = [picked];
         weekLinked = true;
-        memo = `이러닝: ${formatWeekLabel(weekLabel)} 영상 ${status.total}개 시청 완료`;
+        memo = `이러닝: ${weekBucketLabel(weekLabel, preview)} 영상 ${status.total}개 시청 완료`;
       } else {
         // 주차 과제는 있는데 이 학생 교육원용 과제가 없으면 구버전 과제로 잘못 보내지 않도록 중단
         return "no_link";

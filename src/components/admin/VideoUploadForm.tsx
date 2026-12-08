@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import * as tus from "tus-js-client";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { Upload as UploadIcon, Youtube, ImagePlus, Folder, FolderOpen, X } from "lucide-react";
 import { WeekPicker } from "@/components/admin/WeekPicker";
 import { weekLabelFromDate } from "@/lib/week";
+import { isPreviewFolder } from "@/lib/week-bucket";
 import { isValidRegularVideoTitle } from "@/lib/naming";
 import { RegularVideoTitlePicker } from "@/components/admin/NamingPickers";
 
@@ -319,6 +320,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
   const [uploading, setUploading] = useState(false);
   const [playback, setPlayback] = useState<Playback>(DEFAULT_PLAYBACK);
   const [weekLabel, setWeekLabel] = useState<string | null>(weekLabelFromDate());
+  const [isPreview, setIsPreview] = useState(false);
   const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [ytThumbFile, setYtThumbFile] = useState<File | null>(null);
   const [resetKey, setResetKey] = useState(0);
@@ -337,6 +339,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
   const [ytSaving, setYtSaving] = useState(false);
   const [ytPlayback, setYtPlayback] = useState<Playback>(DEFAULT_PLAYBACK);
   const [ytWeekLabel, setYtWeekLabel] = useState<string | null>(weekLabelFromDate());
+  const [ytIsPreview, setYtIsPreview] = useState(false);
   const isRegular = (id: string) => (classes as any[]).find((c) => c.id === id)?.class_type === "정규";
   const upRegular = isRegular(classId);
   const ytRegular = isRegular(ytClassId);
@@ -351,6 +354,16 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
     queryFn: () => listClassFolders({ data: { classId: ytClassId } }),
     enabled: ytClassId !== NO_CLASS,
   });
+
+  // 폴더(또는 위 폴더) 이름에 "예습"이 있으면 '예습 영상'을 자동으로 켠다 (폴더를 바꿀 때만, 이후 직접 바꿀 수 있음)
+  const upFolderPreview = folderId !== NO_FOLDER && isPreviewFolder(folders as any[], folderId);
+  const ytFolderPreview = ytFolderId !== NO_FOLDER && isPreviewFolder(ytFolders as any[], ytFolderId);
+  useEffect(() => {
+    setIsPreview(upFolderPreview);
+  }, [folderId, upFolderPreview]);
+  useEffect(() => {
+    setYtIsPreview(ytFolderPreview);
+  }, [ytFolderId, ytFolderPreview]);
 
   const upload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -412,6 +425,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
           is_published: isPublished,
           sort_order: sortOrder,
           week_label: weekLabel,
+          is_preview: !!weekLabel && isPreview,
           upload_started_at: uploadStartedAt.toISOString(),
           upload_duration_ms: Date.now() - uploadStartedAt.getTime(),
           file_size_bytes: file.size,
@@ -438,6 +452,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
       setSortOrder(0);
       setPlayback(DEFAULT_PLAYBACK);
       setWeekLabel(weekLabelFromDate());
+      setIsPreview(false);
       setFile(null);
       setThumbFile(null);
       setResetKey((k) => k + 1);
@@ -470,6 +485,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
           is_published: ytPublished,
           sort_order: ytSort,
           week_label: ytWeekLabel,
+          is_preview: !!ytWeekLabel && ytIsPreview,
           ...ytPlayback,
         },
       });
@@ -490,6 +506,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
       setYtSort(0);
       setYtPlayback(DEFAULT_PLAYBACK);
       setYtWeekLabel(weekLabelFromDate());
+      setYtIsPreview(false);
       setYtThumbFile(null);
       setResetKey((k) => k + 1);
       onUploaded?.();
@@ -657,7 +674,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
                 onSubjectPick={(sub) => pickSubject(sub, folders, folderId, setFolderId, setUpFolderHint, setUpSubjectHint)}
                 onChange={(t, wl) => {
                   setTitle(t ?? "");
-                  if (wl) setWeekLabel(wl);
+                  if (wl) setWeekLabel((cur) => (cur ? wl : cur)); // 연결 해제 상태면 그대로 둔다
                 }}
               />
             ) : (
@@ -673,7 +690,14 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
             <Switch id="pub" checked={isPublished} onCheckedChange={setIsPublished} />
             <Label htmlFor="pub">학생에게 공개</Label>
           </div>
-          <WeekPicker id="up-week" value={weekLabel} onChange={setWeekLabel} />
+          <WeekPicker
+            id="up-week"
+            value={weekLabel}
+            onChange={setWeekLabel}
+            preview={isPreview}
+            onPreviewChange={setIsPreview}
+            previewHint={upFolderPreview && isPreview ? "예습 폴더라 자동으로 켜졌어요" : null}
+          />
           <PlaybackSettings id="up" value={playback} onChange={setPlayback} />
           <ThumbnailPicker key={`up-${resetKey}`} id="up" file={thumbFile} onChange={setThumbFile} />
           <div>
@@ -785,7 +809,7 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
                   onSubjectPick={(sub) => pickSubject(sub, ytFolders, ytFolderId, setYtFolderId, setYtFolderHint, setYtSubjectHint)}
                   onChange={(t, wl) => {
                     setYtTitle(t ?? "");
-                    if (wl) setYtWeekLabel(wl);
+                    if (wl) setYtWeekLabel((cur) => (cur ? wl : cur)); // 연결 해제 상태면 그대로 둔다
                   }}
                 />
               ) : (
@@ -801,7 +825,14 @@ export function VideoUploadForm({ onUploaded }: { onUploaded?: () => void }) {
               <Switch id="yt-pub" checked={ytPublished} onCheckedChange={setYtPublished} />
               <Label htmlFor="yt-pub">학생에게 공개</Label>
             </div>
-            <WeekPicker id="yt-week" value={ytWeekLabel} onChange={setYtWeekLabel} />
+            <WeekPicker
+              id="yt-week"
+              value={ytWeekLabel}
+              onChange={setYtWeekLabel}
+              preview={ytIsPreview}
+              onPreviewChange={setYtIsPreview}
+              previewHint={ytFolderPreview && ytIsPreview ? "예습 폴더라 자동으로 켜졌어요" : null}
+            />
             <PlaybackSettings id="yt" value={ytPlayback} onChange={setYtPlayback} />
             <ThumbnailPicker key={`yt-${resetKey}`} id="yt" file={ytThumbFile} onChange={setYtThumbFile} />
             <Button type="submit" disabled={ytSaving || (ytRegular && !isValidRegularVideoTitle(ytTitle))}>
