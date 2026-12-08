@@ -438,6 +438,7 @@ export type Database = {
           deleted_by: string | null
           external_id: string
           id: string
+          is_preview: boolean
           last_error: string | null
           last_synced_at: string | null
           needs_resync: boolean
@@ -463,6 +464,7 @@ export type Database = {
           deleted_by?: string | null
           external_id: string
           id?: string
+          is_preview?: boolean
           last_error?: string | null
           last_synced_at?: string | null
           needs_resync?: boolean
@@ -487,6 +489,7 @@ export type Database = {
           deleted_by?: string | null
           external_id?: string
           id?: string
+          is_preview?: boolean
           last_error?: string | null
           last_synced_at?: string | null
           needs_resync?: boolean
@@ -1105,6 +1108,7 @@ export type Database = {
           file_size_bytes: number | null
           folder_id: string | null
           id: string
+          is_preview: boolean
           is_published: boolean
           max_playback_rate: number
           player_embed_url: string | null
@@ -1140,6 +1144,7 @@ export type Database = {
           file_size_bytes?: number | null
           folder_id?: string | null
           id?: string
+          is_preview?: boolean
           is_published?: boolean
           max_playback_rate?: number
           player_embed_url?: string | null
@@ -1174,6 +1179,7 @@ export type Database = {
           file_size_bytes?: number | null
           folder_id?: string | null
           id?: string
+          is_preview?: boolean
           is_published?: boolean
           max_playback_rate?: number
           player_embed_url?: string | null
