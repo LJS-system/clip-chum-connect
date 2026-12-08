@@ -3,6 +3,12 @@ import { fetchAll, fetchAllIn } from "./fetch-all";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { assertExternalAssignmentStaff } from "./external-assignment-auth.server";
+import {
+  WEEK_BUCKET_KEY_RE,
+  parseWeekBucketKey,
+  weekBucketKey,
+  weekExternalBase,
+} from "./week-bucket";
 
 const isTimeoutMsg = (m: string) => m.startsWith("외부 응답 지연");
 
@@ -18,7 +24,7 @@ export const getExternalAssignmentStatus = createServerFn({ method: "GET" })
 
     let query = context.supabase
       .from("external_assignment_links")
-      .select("id, external_id, assignment_type, scope, period_start, period_end, remote_assignment_type_id, student_count, last_synced_at, last_error, sync_status, needs_resync, class_id, video_id, week_label, created_at")
+      .select("id, external_id, assignment_type, scope, period_start, period_end, remote_assignment_type_id, student_count, last_synced_at, last_error, sync_status, needs_resync, class_id, video_id, week_label, is_preview, created_at")
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(50);
@@ -373,9 +379,10 @@ export const listResyncTargets = createServerFn({ method: "GET" })
     z
       .object({
         classId: z.string().uuid(),
-        weekLabel: z.string().regex(/^\d{4}-\d{2}-[1-5]$/).optional(),
+        /** 주차 묶음 키 ("2026-12-1" 또는 "2026-12-1:preview") */
+        weekLabel: z.string().regex(WEEK_BUCKET_KEY_RE).optional(),
         weekLabels: z
-          .array(z.string().regex(/^\d{4}-\d{2}-[1-5]$/))
+          .array(z.string().regex(WEEK_BUCKET_KEY_RE))
           .min(1)
           .max(20)
           .optional(),
@@ -392,18 +399,18 @@ export const listResyncTargets = createServerFn({ method: "GET" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const weekLabels = Array.from(
-      new Set([...(data.weekLabels ?? []), ...(data.weekLabel ? [data.weekLabel] : [])]),
-    );
+    const bucketKeys = new Set([...(data.weekLabels ?? []), ...(data.weekLabel ? [data.weekLabel] : [])]);
+    const weekLabels = Array.from(new Set(Array.from(bucketKeys, (k) => parseWeekBucketKey(k).weekLabel)));
+    const inBuckets = (r: any) => bucketKeys.has(weekBucketKey(r.week_label as string, !!r.is_preview));
 
     const { data: videos } = await supabaseAdmin
       .from("videos")
-      .select("id")
+      .select("id, week_label, is_preview")
       .eq("class_id", data.classId)
       .in("week_label", weekLabels)
       .eq("is_published", true)
       .is("deleted_at", null);
-    const videoIds = (videos ?? []).map((v) => v.id as string);
+    const videoIds = (videos ?? []).filter(inBuckets).map((v) => v.id as string);
     if (videoIds.length === 0) return [] as any[];
 
     const rows = await fetchAllIn<any>(videoIds, (ids_, f_, t_) =>
@@ -451,12 +458,12 @@ export const listResyncTargets = createServerFn({ method: "GET" })
     // 최근 전송 상태 (해당 수강반 링크 기준)
     const { data: links } = await supabaseAdmin
       .from("external_assignment_links")
-      .select("id")
+      .select("id, week_label, is_preview")
       .eq("class_id", data.classId)
       .in("week_label", weekLabels)
       .is("deleted_at", null);
 
-    const linkIds = (links ?? []).map((l) => l.id as string);
+    const linkIds = (links ?? []).filter(inBuckets).map((l) => l.id as string);
     const statusByUser = new Map<string, { status: string; error: string | null }>();
     if (linkIds.length > 0) {
       const comps = await fetchAllIn<any>(linkIds, (ids_, f_, t_) =>
@@ -498,7 +505,8 @@ export const resyncCompletionsToExternal = createServerFn({ method: "POST" })
     z
       .object({
         classId: z.string().uuid(),
-        weekLabel: z.string().regex(/^\d{4}-\d{2}-[1-5]$/),
+        /** 주차 묶음 키 */
+        weekLabel: z.string().regex(WEEK_BUCKET_KEY_RE),
         userIds: z.array(z.string().uuid()).optional(),
       })
       .parse(i),
@@ -509,11 +517,13 @@ export const resyncCompletionsToExternal = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { resyncWeekCompletions } = await import("./external-assignment-resync.server");
 
+    const bucket = parseWeekBucketKey(data.weekLabel);
     const { data: weekLink, error: linkErr } = await supabaseAdmin
       .from("external_assignment_links")
       .select("id")
       .eq("class_id", data.classId)
-      .eq("week_label", data.weekLabel)
+      .eq("week_label", bucket.weekLabel)
+      .eq("is_preview", bucket.preview)
       .is("deleted_at", null)
       .limit(1)
       .maybeSingle();
@@ -524,7 +534,8 @@ export const resyncCompletionsToExternal = createServerFn({ method: "POST" })
 
     return await resyncWeekCompletions({
       classId: data.classId,
-      weekLabel: data.weekLabel,
+      weekLabel: bucket.weekLabel,
+      preview: bucket.preview,
       ...(data.userIds && data.userIds.length > 0 ? { userIds: data.userIds } : {}),
     });
   });
@@ -539,7 +550,7 @@ export const listClassWeeksForAssignment = createServerFn({ method: "GET" })
 
     const { data: videos, error } = await context.supabase
       .from("videos")
-      .select("id, title, week_label, sort_order, created_at")
+      .select("id, title, week_label, is_preview, sort_order, created_at")
       .eq("class_id", data.classId)
       .is("deleted_at", null)
       .order("sort_order", { ascending: true })
@@ -548,21 +559,30 @@ export const listClassWeeksForAssignment = createServerFn({ method: "GET" })
 
     const { data: links, error: linkErr } = await context.supabase
       .from("external_assignment_links")
-      .select("id, week_label, assignment_type, period_start, period_end, last_error, last_synced_at")
+      .select("id, week_label, is_preview, assignment_type, period_start, period_end, last_error, last_synced_at")
       .eq("class_id", data.classId)
       .not("week_label", "is", null)
       .is("deleted_at", null);
     if (linkErr) throw new Error(linkErr.message);
 
     const linkByWeek = new Map<string, any>();
-    for (const l of links ?? []) if (l.week_label) linkByWeek.set(l.week_label as string, l);
+    for (const l of (links ?? []) as any[]) {
+      if (l.week_label) linkByWeek.set(weekBucketKey(l.week_label as string, !!l.is_preview), l);
+    }
 
-    type WeekBucket = { week_label: string | null; videos: { id: string; title: string }[] };
+    // 묶음 = 주차 + 예습 여부. key 는 "2026-12-1" / "2026-12-1:preview", 주차 없음은 ""
+    type WeekBucket = {
+      key: string;
+      week_label: string | null;
+      preview: boolean;
+      videos: { id: string; title: string }[];
+    };
     const byWeek = new Map<string, WeekBucket>();
     for (const v of (videos ?? []) as any[]) {
-      const key = (v.week_label as string | null) ?? "";
-      const bucket: WeekBucket =
-        byWeek.get(key) ?? { week_label: (v.week_label as string | null) ?? null, videos: [] };
+      const wl = (v.week_label as string | null) ?? null;
+      const preview = !!wl && !!v.is_preview;
+      const key = wl ? weekBucketKey(wl, preview) : "";
+      const bucket: WeekBucket = byWeek.get(key) ?? { key, week_label: wl, preview, videos: [] };
       bucket.videos.push({ id: v.id as string, title: v.title as string });
       byWeek.set(key, bucket);
     }
@@ -570,12 +590,12 @@ export const listClassWeeksForAssignment = createServerFn({ method: "GET" })
     const weeks = Array.from(byWeek.values())
       .map((w) => ({
         ...w,
-        link: w.week_label ? (linkByWeek.get(w.week_label) ?? null) : null,
+        link: w.week_label ? (linkByWeek.get(w.key) ?? null) : null,
       }))
       .sort((a, b) => {
         if (!a.week_label) return 1;
         if (!b.week_label) return -1;
-        return b.week_label.localeCompare(a.week_label);
+        return b.week_label.localeCompare(a.week_label) || Number(a.preview) - Number(b.preview);
       });
 
     return weeks;
@@ -593,7 +613,8 @@ export const pushWeekAssignmentsToExternal = createServerFn({ method: "POST" })
         weeks: z
           .array(
             z.object({
-              weekLabel: z.string().regex(/^\d{4}-\d{2}-[1-5]$/),
+              /** 주차 묶음 키 */
+              weekLabel: z.string().regex(WEEK_BUCKET_KEY_RE),
               assignmentType: z.string().trim().min(1).max(200),
               periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
               periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -661,9 +682,9 @@ export const pushWeekAssignmentsToExternal = createServerFn({ method: "POST" })
     const results: { weekLabel: string; ok: boolean; error?: string }[] = [];
 
     for (const w of data.weeks) {
-      const externalId = data.branch
-        ? `class-${data.classId}-week-${w.weekLabel}-${data.branch}`
-        : `class-${data.classId}-week-${w.weekLabel}`;
+      const bucket = parseWeekBucketKey(w.weekLabel);
+      const base = weekExternalBase(data.classId, bucket.weekLabel, bucket.preview);
+      const externalId = data.branch ? `${base}-${data.branch}` : base;
 
       let remoteAssignmentTypeId: string | null = null;
       let lastError: string | null = null;
@@ -674,7 +695,7 @@ export const pushWeekAssignmentsToExternal = createServerFn({ method: "POST" })
           scope: "individual",
           target: {
             class_name: klass.name,
-            week: w.weekLabel,
+            week: bucket.weekLabel,
             branch: payloadBranch,
             student_branches: studentBranches,
           },
@@ -697,7 +718,8 @@ export const pushWeekAssignmentsToExternal = createServerFn({ method: "POST" })
             external_id: externalId,
             class_id: data.classId,
             video_id: null,
-            week_label: w.weekLabel,
+            week_label: bucket.weekLabel,
+            is_preview: bucket.preview,
             assignment_type: w.assignmentType.slice(0, 200),
             scope: "individual",
             period_start: w.periodStart,
@@ -784,7 +806,7 @@ export const listSyncCheckTargets = createServerFn({ method: "GET" })
     const vids = await fetchAll<any>((f, t) =>
       supabaseAdmin
         .from("videos")
-        .select("id, class_id, week_label")
+        .select("id, class_id, week_label, is_preview")
         .not("week_label", "is", null)
         .not("class_id", "is", null)
         .is("deleted_at", null)
@@ -794,7 +816,7 @@ export const listSyncCheckTargets = createServerFn({ method: "GET" })
     const links = await fetchAll<any>((f, t) =>
       supabaseAdmin
         .from("external_assignment_links")
-        .select("id, class_id, week_label, external_id, last_error, deleted_at, needs_resync, sync_status")
+        .select("id, class_id, week_label, is_preview, external_id, last_error, deleted_at, needs_resync, sync_status")
         .eq("source", "elearning")
         .not("week_label", "is", null)
         .order("id")
@@ -804,22 +826,29 @@ export const listSyncCheckTargets = createServerFn({ method: "GET" })
     const keys = new Set<string>();
     for (const v of vids ?? []) {
       if (scope && !scope.has(v.class_id as string)) continue;
-      keys.add(`${v.class_id}|${v.week_label}`);
+      keys.add(`${v.class_id}|${weekBucketKey(v.week_label as string, !!v.is_preview)}`);
     }
     const linksByKey = new Map<string, any[]>();
     for (const l of links ?? []) {
-      const k = `${l.class_id}|${l.week_label}`;
+      const k = `${l.class_id}|${weekBucketKey(l.week_label as string, !!l.is_preview)}`;
       const arr = linksByKey.get(k) ?? [];
       arr.push(l);
       linksByKey.set(k, arr);
     }
 
-    const rows: { classId: string; weekLabel: string; reasons: SyncCheckReason[]; lastError: string | null }[] = [];
+    const rows: {
+      classId: string;
+      weekLabel: string;
+      preview: boolean;
+      reasons: SyncCheckReason[];
+      lastError: string | null;
+    }[] = [];
     for (const k of keys) {
-      const [classId, weekLabel] = k.split("|") as [string, string];
+      const [classId, bucketKey] = k.split("|") as [string, string];
+      const { weekLabel, preview } = parseWeekBucketKey(bucketKey);
       const all = linksByKey.get(k) ?? [];
       const active = all.filter((l) => !l.deleted_at);
-      const base = `class-${classId}-week-${weekLabel}`;
+      const base = weekExternalBase(classId, weekLabel, preview);
       const reasons: SyncCheckReason[] = [];
       if (active.length === 0) {
         // 관리자가 지운 주차 과제는 대상 아님
@@ -835,6 +864,7 @@ export const listSyncCheckTargets = createServerFn({ method: "GET" })
       rows.push({
         classId,
         weekLabel,
+        preview,
         reasons: effective,
         lastError: active.find((l) => l.last_error)?.last_error ?? null,
       });
@@ -864,7 +894,12 @@ export const listSyncCheckTargets = createServerFn({ method: "GET" })
     return rows
       .filter((r) => nameById.has(r.classId))
       .map((r) => ({ ...r, className: nameById.get(r.classId)!, studentCount: countById.get(r.classId) ?? 0 }))
-      .sort((a, b) => a.className.localeCompare(b.className) || a.weekLabel.localeCompare(b.weekLabel));
+      .sort(
+        (a, b) =>
+          a.className.localeCompare(b.className) ||
+          a.weekLabel.localeCompare(b.weekLabel) ||
+          Number(a.preview) - Number(b.preview),
+      );
   });
 
 /** 연동 점검 1건 처리: 과제 생성/갱신 → 성공하면 재통보(최대 50명) */
@@ -875,6 +910,8 @@ export const syncOneWeekAssignment = createServerFn({ method: "POST" })
       .object({
         classId: z.string().uuid(),
         weekLabel: z.string().regex(/^\d{4}-\d{2}-[1-5]$/),
+        /** true 면 예습 영상 묶음 */
+        preview: z.boolean().optional(),
         force: z.boolean().optional(),
       })
       .parse(i),
@@ -891,14 +928,16 @@ export const syncOneWeekAssignment = createServerFn({ method: "POST" })
       weekLabel: data.weekLabel,
       userId: context.userId,
       force: !!data.force,
+      preview: !!data.preview,
     });
     const empty = { sent: 0, failed: 0, remaining: 0, progressRows: 0, fullCount: 0, notComplete: 0 };
     if (push.outcome === "failed" || isSkipReason(push.outcome)) {
       return { push: push.outcome as string, error: push.error ?? null, ...empty, ms: Date.now() - t0 };
     }
-    const r = await resyncWeekBatch({ classId: data.classId, weekLabel: data.weekLabel, batchSize: 50 });
-    if ((r.remaining ?? 0) === 0 && r.failed === 0) await markResyncDone(data.classId, data.weekLabel);
-    console.log(`[external-assignment] syncOne ${data.classId} ${data.weekLabel} push=${push.outcome} progressRows=${r.progressRows} full=${r.fullCount} sent=${r.sent} already=${r.alreadySent} remaining=${r.remaining}`);
+    const preview = !!data.preview;
+    const r = await resyncWeekBatch({ classId: data.classId, weekLabel: data.weekLabel, preview, batchSize: 50 });
+    if ((r.remaining ?? 0) === 0 && r.failed === 0) await markResyncDone(data.classId, data.weekLabel, preview);
+    console.log(`[external-assignment] syncOne ${data.classId} ${data.weekLabel}${preview ? " 예습" : ""} push=${push.outcome} progressRows=${r.progressRows} full=${r.fullCount} sent=${r.sent} already=${r.alreadySent} remaining=${r.remaining}`);
     return {
       push: push.outcome as string,
       error: null,

@@ -956,7 +956,8 @@ export const updateVideo = createServerFn({ method: "POST" })
         rewatch_max_playback_rate: z.number().min(0.5).max(4).nullable().optional(),
         thumbnail_url: z.string().max(1000).nullable().optional(),
         week_label: z.string().regex(/^\d{4}-\d{2}-[1-5]$/).nullable().optional(),
-
+        /** 예습 영상: 같은 주차의 복습 영상과 따로 외부 과제로 보냄 */
+        is_preview: z.boolean().optional(),
       })
       .parse(i),
   )
@@ -1001,33 +1002,43 @@ export const updateVideo = createServerFn({ method: "POST" })
       }
     }
     const patch: Record<string, unknown> = {};
-    for (const k of ["title", "description", "class_id", "folder_id", "is_published", "sort_order", "completion_ratio", "allow_seek", "max_playback_rate", "rewatch_allow_seek", "rewatch_max_playback_rate", "thumbnail_url", "week_label"] as const) {
+    for (const k of ["title", "description", "class_id", "folder_id", "is_published", "sort_order", "completion_ratio", "allow_seek", "max_playback_rate", "rewatch_allow_seek", "rewatch_max_playback_rate", "thumbnail_url", "week_label", "is_preview"] as const) {
       if (data[k] !== undefined) patch[k] = data[k];
     }
 
     if (Object.keys(patch).length === 0) return { ok: true };
+
+    // 묶음(수강반·주차·예습)이 바뀌는지 알기 위해 저장 전 값을 읽어 둔다
+    const bucketChanging =
+      data.week_label !== undefined || data.class_id !== undefined || data.is_preview !== undefined;
+    const { data: before } = bucketChanging
+      ? await supabaseAdmin.from("videos").select("class_id, week_label, is_preview").eq("id", data.id).maybeSingle()
+      : { data: null };
+
     const { error } = await supabaseAdmin.from("videos").update(patch as any).eq("id", data.id);
     if (error) throw new Error(error.message);
 
-    // 주차를 새로 지정/변경하면 해당 주차 외부 과제를 기본값으로 자동 생성/갱신
-    if (data.week_label || data.class_id) {
+    // 주차·예습 여부를 지정/변경하면 해당 묶음의 외부 과제를 기본값으로 자동 생성/갱신
+    // (영상이 빠진 예전 묶음은 needs_resync 로 표시 → 연동 점검이 남은 영상 기준으로 다시 보냄)
+    if (bucketChanging) {
       try {
-        let targetClassId = data.class_id ?? null;
-        let targetWeek = data.week_label ?? null;
-        if (!targetClassId || !targetWeek) {
-          const { data: cur } = await supabaseAdmin
-            .from("videos")
-            .select("class_id, week_label")
-            .eq("id", data.id)
-            .maybeSingle();
-          targetClassId = targetClassId ?? ((cur?.class_id ?? null) as string | null);
-          targetWeek = targetWeek ?? ((cur as any)?.week_label ?? null);
-        }
-        const { autoPushWeekAssignmentBounded: autoPushWeekAssignment } = await import("./external-assignment-auto.server");
-        await autoPushWeekAssignment({
+        const prev = before
+          ? {
+              classId: ((before as any).class_id ?? null) as string | null,
+              weekLabel: ((before as any).week_label ?? null) as string | null,
+              preview: !!(before as any).is_preview,
+            }
+          : null;
+        const targetClassId = data.class_id !== undefined ? data.class_id : (prev?.classId ?? null);
+        const targetWeek = data.week_label !== undefined ? data.week_label : (prev?.weekLabel ?? null);
+        const targetPreview = data.is_preview !== undefined ? data.is_preview : (prev?.preview ?? false);
+        const { autoPushAfterVideoSave } = await import("./external-assignment-auto.server");
+        await autoPushAfterVideoSave({
           classId: targetClassId,
           weekLabel: targetWeek,
+          preview: targetPreview,
           userId: context.userId,
+          previous: prev,
         });
       } catch (e) {
         console.error("[external-assignment] auto push error", e);
@@ -1415,11 +1426,41 @@ export const setVideoFolder = createServerFn({ method: "POST" })
       }
     }
 
+    // 예습 폴더(이름에 "예습", 위 폴더 포함)로 옮기면 예습 영상, 빼면 복습 영상으로 맞춘다
+    const { data: cur } = await supabaseAdmin
+      .from("videos")
+      .select("class_id, week_label, is_preview")
+      .eq("id", data.videoId)
+      .maybeSingle();
+    const { data: classFolders } = await supabaseAdmin
+      .from("class_folders")
+      .select("id, name, parent_folder_id")
+      .eq("class_id", (v as any).class_id)
+      .is("deleted_at", null);
+    const { isPreviewFolder } = await import("./week-bucket");
+    const nextPreview = isPreviewFolder((classFolders ?? []) as any[], data.folderId);
+    const prevPreview = !!(cur as any)?.is_preview;
+
     const { error } = await supabaseAdmin
       .from("videos")
-      .update({ folder_id: data.folderId })
+      .update({ folder_id: data.folderId, ...(nextPreview !== prevPreview ? { is_preview: nextPreview } : {}) } as any)
       .eq("id", data.videoId);
     if (error) throw new Error(error.message);
+
+    if (nextPreview !== prevPreview && (cur as any)?.week_label) {
+      try {
+        const { autoPushAfterVideoSave } = await import("./external-assignment-auto.server");
+        await autoPushAfterVideoSave({
+          classId: (v as any).class_id,
+          weekLabel: (cur as any).week_label,
+          preview: nextPreview,
+          userId: context.userId,
+          previous: { classId: (v as any).class_id, weekLabel: (cur as any).week_label, preview: prevPreview },
+        });
+      } catch (e) {
+        console.error("[external-assignment] auto push error", e);
+      }
+    }
     return { ok: true };
   });
 

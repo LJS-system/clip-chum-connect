@@ -54,6 +54,7 @@ type Row = {
   rewatch_max_playback_rate: number | null;
   completion_ratio: number;
   week_label: string | null;
+  is_preview: boolean;
   created_at: string;
   created_by?: string;
   upload_duration_ms?: number | null;
@@ -275,8 +276,8 @@ function VideosPage() {
       .from("videos")
       .select(
         trash
-          ? "id,title,description,status,source,vimeo_video_id,external_video_id,thumbnail_url,class_id,is_published,sort_order,allow_seek,max_playback_rate,rewatch_allow_seek,rewatch_max_playback_rate,completion_ratio,week_label,created_at,created_by,upload_duration_ms,file_size_bytes,upload_stalled_ms,upload_retry_count,deleted_at,deleted_by"
-          : "id,title,description,status,source,vimeo_video_id,external_video_id,thumbnail_url,class_id,is_published,sort_order,allow_seek,max_playback_rate,rewatch_allow_seek,rewatch_max_playback_rate,completion_ratio,week_label,created_at,created_by,upload_duration_ms,file_size_bytes,upload_stalled_ms,upload_retry_count",
+          ? "id,title,description,status,source,vimeo_video_id,external_video_id,thumbnail_url,class_id,is_published,sort_order,allow_seek,max_playback_rate,rewatch_allow_seek,rewatch_max_playback_rate,completion_ratio,week_label,is_preview,created_at,created_by,upload_duration_ms,file_size_bytes,upload_stalled_ms,upload_retry_count,deleted_at,deleted_by"
+          : "id,title,description,status,source,vimeo_video_id,external_video_id,thumbnail_url,class_id,is_published,sort_order,allow_seek,max_playback_rate,rewatch_allow_seek,rewatch_max_playback_rate,completion_ratio,week_label,is_preview,created_at,created_by,upload_duration_ms,file_size_bytes,upload_stalled_ms,upload_retry_count",
         { count: "exact" },
       );
     q = trash ? q.not("deleted_at", "is", null) : q.is("deleted_at", null);
@@ -488,6 +489,7 @@ function VideosPage() {
           rewatch_max_playback_rate: e.rewatch_max_playback_rate,
           completion_ratio: e.completion_ratio,
           week_label: e.week_label === undefined ? undefined : e.week_label,
+          is_preview: e.is_preview,
         },
       });
       toast.success("저장되었습니다.");
@@ -686,6 +688,7 @@ function VideosPage() {
                             {r.week_label && (
                               <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-normal text-primary">
                                 {formatWeekLabel(r.week_label)}
+                                {r.is_preview ? " 예습" : ""}
                               </span>
                             )}
                             {!r.is_published && (
@@ -794,7 +797,9 @@ function VideosPage() {
                                           if (t && t !== r.title) p.title = t;
                                           else if (!t && isValidRegularVideoTitle(r.title)) p.title = ""; // 미완성 → 저장 불가
                                           else p.title = undefined as any;
-                                          if (wl && wl !== (value(r, "week_label") as string | null)) p.week_label = wl;
+                                          // 과제 점검 연결을 해제한 영상(주차 없음)은 제목만 바꾼다
+                                          const curWeek = value(r, "week_label") as string | null;
+                                          if (wl && curWeek && wl !== curWeek) p.week_label = wl;
                                           setEdits((prev) => {
                                             const cur = { ...(prev[r.id] ?? {}), ...p };
                                             if (cur.title === undefined) delete (cur as any).title;
@@ -825,6 +830,8 @@ function VideosPage() {
                               id={`week-${r.id}`}
                               value={(value(r, "week_label") as string | null) ?? null}
                               onChange={(v) => patch(r.id, { week_label: v })}
+                              preview={!!value(r, "is_preview")}
+                              onPreviewChange={(v) => patch(r.id, { is_preview: v })}
                             />
                             <div>
                               <label className="text-xs text-muted-foreground">설명</label>

@@ -13,12 +13,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatWeekLabel } from "@/lib/week";
+import { weekBucketLabel } from "@/lib/week-bucket";
 import { listSyncCheckTargets, syncOneWeekAssignment } from "@/lib/external-assignment.functions";
 
 type Row = {
   classId: string;
   weekLabel: string;
+  /** 예습 영상 묶음 */
+  preview?: boolean;
   className: string;
   studentCount: number;
   reasons: ("missing" | "failed" | "resync" | "timeout")[];
@@ -59,7 +61,7 @@ export function SyncCheckDialog() {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
-  const key = (r: Row) => `${r.classId}|${r.weekLabel}`;
+  const key = (r: Row) => `${r.classId}|${r.weekLabel}${r.preview ? ":preview" : ""}`;
 
   async function load(inc = includeTimeout) {
     setLoading(true);
@@ -87,7 +89,7 @@ export function SyncCheckDialog() {
       // 남은 인원이 있으면 같은 건을 이어서 호출 (최대 10회)
       for (let i = 0; i < 10; i++) {
         const res = await syncOne({
-          data: { classId: r.classId, weekLabel: r.weekLabel, force: i === 0 && r.reasons.includes("timeout") },
+          data: { classId: r.classId, weekLabel: r.weekLabel, preview: !!r.preview, force: i === 0 && r.reasons.includes("timeout") },
         });
         sent += res.sent;
         failed += res.failed;
@@ -203,7 +205,7 @@ export function SyncCheckDialog() {
                     return (
                       <tr key={key(r)} className="border-t align-top">
                         <td className="p-2">{r.className}</td>
-                        <td className="p-2 whitespace-nowrap">{formatWeekLabel(r.weekLabel)}</td>
+                        <td className="p-2 whitespace-nowrap">{weekBucketLabel(r.weekLabel, !!r.preview)}</td>
                         <td className="p-2">{r.studentCount}명</td>
                         <td className="p-2">
                           <div className="flex flex-wrap gap-1">

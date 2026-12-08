@@ -1,5 +1,6 @@
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -16,15 +17,23 @@ import {
   yearOptions,
 } from "@/lib/week";
 
-/** 영상의 주차(월 기준) 선택 위젯 */
+/** 영상의 주차(월 기준) 선택 위젯. onPreviewChange 를 주면 "예습 영상" 체크도 함께 보인다. */
 export function WeekPicker({
   id,
   value,
   onChange,
+  preview,
+  onPreviewChange,
+  previewHint,
 }: {
   id: string;
   value: string | null;
   onChange: (v: string | null) => void;
+  /** 예습 영상 여부 (같은 주차 복습 영상과 따로 과제 점검에 보냄) */
+  preview?: boolean;
+  onPreviewChange?: (v: boolean) => void;
+  /** 예습이 자동으로 켜진 이유 (예: 예습 폴더) */
+  previewHint?: string | null;
 }) {
   const parsed = value ? parseWeekLabel(value) : null;
   const fallback = parseWeekLabel(weekLabelFromDate())!;
@@ -86,7 +95,21 @@ export function WeekPicker({
             </SelectContent>
           </Select>
         </div>
-      ) : (
+      ) : null}
+      {value && onPreviewChange ? (
+        <div className="flex items-start gap-2 pt-1">
+          <Switch id={`${id}-preview`} checked={!!preview} onCheckedChange={onPreviewChange} />
+          <div className="space-y-0.5">
+            <Label htmlFor={`${id}-preview`}>예습 영상</Label>
+            <p className="text-xs text-muted-foreground">
+              켜면 이 주차의 복습 영상과 따로 &quot;예습 영상 과제&quot;로 보내서, 예습 영상만 다
+              봐도 과제 점검에 바로 반영됩니다.
+            </p>
+            {previewHint ? <p className="text-xs text-primary">✓ {previewHint}</p> : null}
+          </div>
+        </div>
+      ) : null}
+      {value ? null : (
         <p className="text-xs text-muted-foreground">
           주차를 지정하지 않으면 외부 과제 점검 연동 대상에서 제외됩니다.
         </p>
